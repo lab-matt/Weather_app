@@ -1,0 +1,4 @@
+- Asked: Create a Markdown table from the saved November 24, 2026 Provo Open-Meteo JSON. Changed: Added `02_validation/11-24-26-weather.md` with all 24 local hourly observations and location metadata. Result: Table reflects the saved API values.
+- Asked: Save the app porting steps under a Roadmap section in `spec.md` (typed `sped.md`). Changed: Added the eight-step desktop port roadmap and key porting decisions to the existing root `spec.md`; `sped.md` was not present. Result: Roadmap saved.
+- Started roadmap steps 1–3. Reviewed the web layout, set up CustomTkinter, and launched the desktop window with map, forecast, and hazard placeholders.
+- Requested a commit and push of the desktop starter and project documents to origin/main. See Git history for the published revision.

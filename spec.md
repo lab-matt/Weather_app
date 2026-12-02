@@ -1,5 +1,18 @@
 # Jobsite Weather Planner
 
+## Roadmap
+
+1. **Review the web app and spec.** Inventory its screens, controls, data flow, and styling. Confirm which behavior is current and which is only proposed.
+2. **Set up the Python app.** Create the desktop entry point, install CustomTkinter and other needed packages, and establish a simple module structure.
+3. **Build the main window.** Recreate the Safeweather header, settings, location/map area, date tabs, forecast display, and hazard summaries using desktop layouts.
+4. **Port the forecast logic.** Move API requests, unit conversions, date/time handling, and hazard calculations into Python modules that the UI calls.
+5. **Connect location selection.** Add location search or map-based selection, then use the selected coordinates and time zone for forecast requests.
+6. **Match the web app’s interactions.** Wire up settings, date selection, work hours, refreshes, loading states, and error messages.
+7. **Check behavior against saved data.** Use the snapshots in `02_validation/`, including the November 24 table, to compare displayed values and hazard results.
+8. **Package and document it.** Add run instructions and dependencies, then decide how to distribute the desktop app.
+
+Key porting decisions: how to handle the interactive map in a desktop window and whether to keep the web app’s exact visual style or simplify it for desktop.
+
 ## Current implementation and outstanding work
 
 The app now has a persistent Safeweather header, settings dropdown, and a 5:3 navigable map with a centered pin and selection button. It requests the user's location, falls back to Provo, and displays city and ZIP when available or coordinates otherwise. OpenStreetMap supplies the map and location lookup.

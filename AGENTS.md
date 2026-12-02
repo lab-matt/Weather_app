@@ -1,6 +1,6 @@
 # Project layout
 
-This is a python desktop app. Keep `AGENTS.md`, `spec.md`, and `prompts.md` at the top level too.
+This is a python desktop app using customtkinter. Keep `AGENTS.md`, `spec.md`, and `prompts.md` at the top level too.
 
 Save new files in the folder that matches their purpose:
 

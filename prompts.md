@@ -2,3 +2,8 @@
 - Asked: Save the app porting steps under a Roadmap section in `spec.md` (typed `sped.md`). Changed: Added the eight-step desktop port roadmap and key porting decisions to the existing root `spec.md`; `sped.md` was not present. Result: Roadmap saved.
 - Started roadmap steps 1–3. Reviewed the web layout, set up CustomTkinter, and launched the desktop window with map, forecast, and hazard placeholders.
 - Requested a commit and push of the desktop starter and project documents to origin/main. See Git history for the published revision.
+- Asked how to port the map. Reviewed the web implementation and suggested a staged TkinterMapView plan beginning with Provo street tiles and jobsite selection.
+- Added the four map milestones to the roadmap and implemented the Provo street map, center crosshair, and jobsite selection. Installed the map dependency.
+- Added Streets and Satellite layers, replaced the plus with a canvas pin, and disabled speculative tile downloads to prioritize visible map tiles.
+- Reduced trackpad zoom to one level per deliberate gesture, stopped drag momentum, and reused tile connections to reduce loading delays. Interaction speed has not been measured.
+- Requested a commit and push of the map updates. The map implementation, dependency, roadmap, and request log are included in this revision.

@@ -13,6 +13,13 @@
 
 Key porting decisions: how to handle the interactive map in a desktop window and whether to keep the web app’s exact visual style or simplify it for desktop.
 
+### Desktop map
+
+1. Embed TkinterMapView with OpenStreetMap attribution. Open at Provo at zoom 12 and support panning and zooming.
+2. Keep a crosshair at the center. Select location saves those coordinates for the session and displays them in the header.
+3. Add satellite and street layers with attribution. Resolve the selected city and ZIP, falling back to coordinates.
+4. Once the forecast logic is ported, request weather for the confirmed jobsite.
+
 ## Current implementation and outstanding work
 
 The app now has a persistent Safeweather header, settings dropdown, and a 5:3 navigable map with a centered pin and selection button. It requests the user's location, falls back to Provo, and displays city and ZIP when available or coordinates otherwise. OpenStreetMap supplies the map and location lookup.

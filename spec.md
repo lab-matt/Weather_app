@@ -36,6 +36,9 @@ An hourly forecast for the next 7 days, with each hour indicate whether the weat
 [Note - (Add a neutral state for unavailable or incomplete forecast data; green/red alone could imply certainty where the app has no usable value.)]
 [Note - (Clarify that the safe/unsafe result is a weather-threshold check and identify any work-specific rules the app does not evaluate.)]
 
+## Platform
+Use CustomTkinter for Python.
+
 ## Look and feel
 Very basic with minimal styling. The focus is on speed, functionality and clarity of information.
 
@@ -56,9 +59,11 @@ Very basic with minimal styling. The focus is on speed, functionality and clarit
 ## Validation
 For one location and one day, read the raw hourly forecast numbers the app downloaded, apply your thresholds by hand, and confirm the app gave the same rating. Also compare the app's forecast to the National Weather Service forecast for the same place.
 
+**Done by hand**
+### 11-23-2026
 |Activity|Limit|
 |--------|-----|
-|Crane|Wind speed < 3 mph|
+|Crane|Wind speed > 3 mph|
 |Concrete|Temperature < 49|
 |Roofing|Chance of rain > 20%|
 
@@ -68,7 +73,25 @@ Hazard times for sat nov 28 with validation data:
 11am - roofing
 2pm - crane
 
+### 11-24-2026
+|Activity|Limit|
+|--------|-----|
+|Crane|Wind speed < 3 mph|
+|Concrete|Temperature < 49|
+|Roofing|Chance of rain > 20%|
+
+Hazard times for sat nov 24 with validation data:
+00:00 - crane
+17:00 - crane
+
+
+## Feature additions from web-app
+- Address look up
+- Options to select what activities to check for hazards
+- Save result as a csv file
+
 ## Out of scope
+
 
 [Note - (This section is empty; list features explicitly excluded from the first version, or remove the heading until there are exclusions to record.)]
 

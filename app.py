@@ -1,5 +1,6 @@
 from io import BytesIO
 from threading import local
+from threading import Thread
 from time import monotonic
 
 import requests
@@ -72,8 +73,7 @@ def main():
     header.columnconfigure(1, weight=1)
     ctk.CTkLabel(header, text="Safeweather", font=("", 24, "bold")).grid(row=0, column=0, padx=14, pady=10)
     location = ctk.StringVar(value="Provo, UT 84606")
-    ctk.CTkLabel(header, textvariable=location).grid(row=0, column=1)
-    ctk.CTkButton(header, text="Settings", width=85, state="disabled").grid(row=0, column=2, padx=14)
+    ctk.CTkButton(header, text="Settings", width=85, state="disabled").grid(row=0, column=3, padx=14)
 
     map_area = ctk.CTkFrame(app)
     map_area.pack(fill="both", expand=True, padx=20)
@@ -95,6 +95,51 @@ def main():
     canvas.bind("<Configure>", draw_pin, add="+")
 
     selected_jobsite = PROVO
+
+    # Resolve typed addresses in the background so the map stays responsive.
+    address_entry = ctk.CTkEntry(header, placeholder_text="Enter an address", textvariable=location)
+    address_entry.grid(row=0, column=1, sticky="ew", padx=8)
+    search_status = ctk.StringVar(value="")
+    ctk.CTkLabel(header, textvariable=search_status).grid(row=1, column=1, sticky="w", padx=8)
+
+    def search_address():
+        query = address_entry.get().strip()
+        if not query:
+            search_status.set("Enter an address")
+            return
+        search_status.set("Searching…")
+
+        def lookup():
+            try:
+                response = requests.get(
+                    "https://nominatim.openstreetmap.org/search",
+                    params={"q": query, "format": "jsonv2", "limit": 1},
+                    headers={"User-Agent": "Safeweather desktop (github.com/lab-matt/Weather_app)"},
+                    timeout=10,
+                )
+                response.raise_for_status()
+                results = response.json()
+                if not results:
+                    raise ValueError("Address not found")
+                result = results[0]
+                lat, lon = float(result["lat"]), float(result["lon"])
+                label = result.get("display_name", query)
+            except (requests.RequestException, ValueError, KeyError) as error:
+                app.after(0, lambda: search_status.set(str(error) or "Lookup failed"))
+                return
+
+            def apply_result():
+                nonlocal selected_jobsite
+                selected_jobsite = (lat, lon)
+                jobsite_map.set_position(lat, lon)
+                location.set(label)
+                search_status.set("")
+            app.after(0, apply_result)
+
+        Thread(target=lookup, daemon=True).start()
+
+    ctk.CTkButton(header, text="Find", command=search_address).grid(row=0, column=2, padx=4)
+    address_entry.bind("<Return>", lambda _event: search_address())
 
     def select_location():
         nonlocal selected_jobsite

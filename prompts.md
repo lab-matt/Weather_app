@@ -7,3 +7,5 @@
 - Added Streets and Satellite layers, replaced the plus with a canvas pin, and disabled speculative tile downloads to prioritize visible map tiles.
 - Reduced trackpad zoom to one level per deliberate gesture, stopped drag momentum, and reused tile connections to reduce loading delays. Interaction speed has not been measured.
 - Requested a commit and push of the map updates. The map implementation, dependency, roadmap, and request log are included in this revision.
+- Asked: Add manual address lookup while keeping map pin selection. Changed: Added an address entry and Find address action that geocodes with OpenStreetMap Nominatim, recenters the map, and retains pin selection. Result: Implemented; network lookup not exercised.
+- Asked: Move manual address lookup into the header where the current address is shown. Changed: Replaced the header's read-only label with an editable address field and Find button; kept pin selection. Result: Implemented.

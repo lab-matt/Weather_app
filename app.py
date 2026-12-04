@@ -1,3 +1,4 @@
+import csv
 from datetime import datetime
 from io import BytesIO
 from math import floor
@@ -5,6 +6,7 @@ import sys
 from threading import Thread, local
 from time import monotonic
 import tkinter as tk
+from tkinter import filedialog, messagebox
 
 import requests
 import customtkinter as ctk
@@ -181,6 +183,7 @@ def main():
     work_hours = None
     hazard_limits = None
     redraw = None
+    forecast_csv_rows = None
 
     def update_settings(*_):
         nonlocal work_hours, hazard_limits
@@ -225,6 +228,46 @@ def main():
     for enabled, _ in hazard_checks:
         enabled.trace_add("write", update_settings)
     update_settings()
+
+    def save_csv():
+        title = "Save as CSV"
+        if forecast_csv_rows is None:
+            messagebox.showinfo(title, "Load a forecast before exporting.", parent=app)
+            return
+        if work_hours is None or hazard_limits is None:
+            messagebox.showinfo(title, "Correct the work hours or hazard limits in Settings.",
+                                parent=app)
+            return
+        rows = list(forecast_csv_rows())
+        if not rows:
+            messagebox.showinfo(title, "No forecast hours match the work hours.", parent=app)
+            return
+        destination = filedialog.asksaveasfilename(
+            parent=app, title=title, initialfile="safeweather-forecast.csv",
+            defaultextension=".csv", filetypes=[("CSV files", "*.csv")],
+        )
+        if not destination:
+            return
+        try:
+            with open(destination, "w", encoding="utf-8", newline="") as output:
+                writer = csv.writer(output)
+                writer.writerow([
+                    "local_time", "timezone", "latitude", "longitude", "temperature_f",
+                    "rain_chance_pct", "wind_mph", "hazard_checks_enabled", "hazards",
+                ])
+                writer.writerows(rows)
+        except OSError as error:
+            messagebox.showerror(title, f"Could not save the CSV.\n{error}", parent=app)
+
+    menu_bar = tk.Menu(app)
+    file_menu = tk.Menu(menu_bar, tearoff=False)
+    file_menu.add_command(label="Save as CSV…", command=save_csv)
+    menu_bar.add_cascade(label="File", menu=file_menu)
+    app.configure(menu=menu_bar)
+
+    footer = ctk.CTkFrame(app, fg_color="transparent")
+    footer.pack(side="bottom", fill="x", padx=20, pady=(0, 12))
+    ctk.CTkButton(footer, text="Save as CSV", command=save_csv).pack(side="right")
 
     page = ScrollArea(app)
     page.pack(fill="both", expand=True, padx=20, pady=(0, 8))
@@ -372,8 +415,9 @@ def main():
         ctk.CTkLabel(frame, text="\n".join(lines), justify="left").pack(anchor="w", padx=10, pady=(0, 6))
 
     def load_forecast(lat, lon):
-        nonlocal forecast_request, redraw
+        nonlocal forecast_request, redraw, forecast_csv_rows
         redraw = None
+        forecast_csv_rows = None
         forecast_request += 1
         request_id = forecast_request
         info.set("Loading Open-Meteo forecast…")
@@ -402,7 +446,7 @@ def main():
             app.after(0, lambda: display(hourly, data.get("timezone", "local time")))
 
         def display(hourly, timezone):
-            nonlocal redraw
+            nonlocal redraw, forecast_csv_rows
             if request_id != forecast_request:
                 return
             days = {}
@@ -418,7 +462,7 @@ def main():
                 start, end = work_hours
                 for when, i in days[day]:
                     if start == end or start <= when.time() <= end:
-                        yield when.strftime("%I:%M %p").lstrip("0"), i
+                        yield when, i
 
             buttons = {}
             def show_day(day):
@@ -435,9 +479,9 @@ def main():
                 readings = list(work_readings(day))
                 if not readings:
                     ctk.CTkLabel(hours, text="No readings match the work hours.").pack(padx=8)
-                for time, i in readings:
+                for when, i in readings:
                     temp, rain, wind = values(i)
-                    card(hours, time, [
+                    card(hours, when.strftime("%I:%M %p").lstrip("0"), [
                         "Temp: " + ("Unavailable" if temp is None else f"{temp:.0f} °F"),
                         "Rain chance: " + ("Unavailable" if rain is None else f"{rain}%"),
                         "Wind: " + ("Unavailable" if wind is None else f"{wind} mph"),
@@ -449,6 +493,31 @@ def main():
                 return (None if temp is None else temp * 9 / 5 + 32, rain,
                         None if wind is None else floor(wind * 0.621371 + 0.5))
 
+            def hazard_issues(temp, rain, wind):
+                wind_limit, rain_limit, temp_limit = hazard_limits
+                issues = []
+                if wind_limit is not None and wind is not None and wind >= wind_limit:
+                    issues.append("Crane")
+                if rain_limit is not None and rain is not None and rain > rain_limit:
+                    issues.append("Roofing")
+                if temp_limit is not None and temp is not None and temp < temp_limit:
+                    issues.append("Concrete")
+                if any(limit is not None and reading is None for limit, reading
+                       in zip(hazard_limits, (wind, rain, temp))):
+                    issues.append("Incomplete data")
+                return issues
+
+            def csv_rows():
+                enabled = "; ".join(name for name, limit in
+                                    zip(("Crane", "Roofing", "Concrete"), hazard_limits)
+                                    if limit is not None)
+                for day in days:
+                    for when, i in work_readings(day):
+                        temp, rain, wind = values(i)
+                        yield (when.isoformat(timespec="minutes"), timezone, lat, lon,
+                               None if temp is None else round(temp, 2), rain, wind,
+                               enabled, "; ".join(hazard_issues(temp, rain, wind)))
+
             def render_hazards():
                 clear(hazards)
                 if hazard_limits == (None, None, None):
@@ -459,23 +528,13 @@ def main():
                                else "Set valid hazard thresholds in Settings.")
                     ctk.CTkLabel(hazards, text=message).pack(padx=8)
                     return
-                wind_limit, rain_limit, temp_limit = hazard_limits
                 for day in days:
                     lines = []
                     readings = list(work_readings(day))
-                    for time, i in readings:
-                        temp, rain, wind = values(i)
-                        issues = []
-                        if wind_limit is not None and wind is not None and wind >= wind_limit:
-                            issues.append("Crane")
-                        if rain_limit is not None and rain is not None and rain > rain_limit:
-                            issues.append("Roofing")
-                        if temp_limit is not None and temp is not None and temp < temp_limit:
-                            issues.append("Concrete")
-                        if any(limit is not None and reading is None for limit, reading
-                               in zip(hazard_limits, (wind, rain, temp))):
-                            issues.append("Incomplete data")
+                    for when, i in readings:
+                        issues = hazard_issues(*values(i))
                         if issues:
+                            time = when.strftime("%I:%M %p").lstrip("0")
                             lines.append(f"{time}   {', '.join(issues)}")
                     if not readings:
                         lines = ["No readings match", "the work hours"]
@@ -495,6 +554,7 @@ def main():
                 render_hazards()
 
             info.set(f"Open-Meteo · {lat:.4f}, {lon:.4f} · {timezone} · fetched {datetime.now():%I:%M %p}")
+            forecast_csv_rows = csv_rows
             redraw = render
             redraw()
 

@@ -1,7 +1,9 @@
+from datetime import datetime
 from io import BytesIO
-from threading import local
-from threading import Thread
+import sys
+from threading import Thread, local
 from time import monotonic
+import tkinter as tk
 
 import requests
 import customtkinter as ctk
@@ -18,6 +20,65 @@ LAYERS = {
         "Esri, Maxar, Earthstar Geographics, GIS User Community",
     ),
 }
+
+
+class ScrollArea(ctk.CTkFrame):
+    def __init__(self, master, *, horizontal=False):
+        super().__init__(master, corner_radius=0, width=1, height=1)
+        self.horizontal = horizontal
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(0, weight=1)
+        self.canvas = tk.Canvas(self, highlightthickness=0, xscrollincrement=12,
+                                yscrollincrement=12)
+        self.canvas.grid(row=0, column=0, sticky="nsew")
+        self.content = ctk.CTkFrame(self.canvas, corner_radius=0, width=1, height=1)
+        self.window = self.canvas.create_window(0, 0, window=self.content, anchor="nw")
+        self._set_appearance_mode(ctk.get_appearance_mode())
+        if horizontal:
+            scrollbar = ctk.CTkScrollbar(self, orientation="horizontal", command=self.canvas.xview)
+            scrollbar.grid(row=1, column=0, sticky="ew")
+            self.canvas.configure(xscrollcommand=scrollbar.set)
+        vertical_bar = ctk.CTkScrollbar(self, command=self.canvas.yview)
+        vertical_bar.grid(row=0, column=1, sticky="ns")
+        self.canvas.configure(yscrollcommand=vertical_bar.set)
+        self.grid_propagate(False)
+        tk.Misc.bind(self.content, "<Configure>", self._update_region, add="+")
+        self.canvas.bind("<Configure>", self._update_region)
+
+    def _set_appearance_mode(self, mode):
+        super()._set_appearance_mode(mode)
+        if hasattr(self, "content"):
+            self.canvas.configure(bg=self._apply_appearance_mode(self.content.cget("fg_color")))
+
+    def _update_region(self, _event):
+        if not self.horizontal:
+            self.canvas.itemconfigure(self.window, width=self.canvas.winfo_width())
+        self.canvas.configure(scrollregion=self.canvas.bbox(self.window))
+
+
+def resizable_pane(parent, height, minimum):
+    pane = ctk.CTkFrame(parent, height=height)
+    pane.pack(fill="x")
+    pane.pack_propagate(False)
+    handle = ctk.CTkLabel(parent, text="━━━", height=16, cursor="sb_v_double_arrow",
+                          text_color=("gray45", "gray65"))
+    handle.pack(fill="x", pady=(0, 4))
+    drag_origin = None
+
+    def start(event):
+        nonlocal drag_origin
+        current_height = pane.cget("height")
+        drag_origin = (event.y_root, current_height, pane.winfo_height() / current_height)
+
+    def resize(event):
+        if drag_origin is not None:
+            y, original_height, scale = drag_origin
+            height = original_height + (event.y_root - y) / scale
+            pane.configure(height=max(minimum, round(height)))
+
+    handle.bind("<Button-1>", start)
+    handle.bind("<B1-Motion>", resize)
+    return pane
 
 
 class JobsiteMap(TkinterMapView):
@@ -75,8 +136,9 @@ def main():
     location = ctk.StringVar(value="Provo, UT 84606")
     ctk.CTkButton(header, text="Settings", width=85, state="disabled").grid(row=0, column=3, padx=14)
 
-    map_area = ctk.CTkFrame(app)
-    map_area.pack(fill="both", expand=True, padx=20)
+    page = ScrollArea(app)
+    page.pack(fill="both", expand=True, padx=20, pady=(0, 8))
+    map_area = resizable_pane(page.content, 250, 155)
     jobsite_map = JobsiteMap(map_area, width=400, height=260)
     jobsite_map.pack(fill="both", expand=True)
     jobsite_map.set_position(*PROVO)
@@ -95,6 +157,7 @@ def main():
     canvas.bind("<Configure>", draw_pin, add="+")
 
     selected_jobsite = PROVO
+    forecast_request = 0
 
     # Resolve typed addresses in the background so the map stays responsive.
     address_entry = ctk.CTkEntry(header, placeholder_text="Enter an address", textvariable=location)
@@ -134,6 +197,7 @@ def main():
                 jobsite_map.set_position(lat, lon)
                 location.set(label)
                 search_status.set("")
+                load_forecast(lat, lon)
             app.after(0, apply_result)
 
         Thread(target=lookup, daemon=True).start()
@@ -146,6 +210,7 @@ def main():
         selected_jobsite = jobsite_map.get_position()
         latitude, longitude = selected_jobsite
         location.set(f"{latitude:.5f}, {longitude:.5f}")
+        load_forecast(latitude, longitude)
 
     ctk.CTkButton(map_area, text="Select location", command=select_location).place(
         relx=1, x=-12, y=12, anchor="ne"
@@ -163,14 +228,147 @@ def main():
     layers.set("Streets")
     layers.place(x=12, rely=1, y=-32, anchor="sw")
 
-    for title, placeholder in [
-        ("Hourly forecast", "Forecast dates and hours will appear here."),
-        ("Hazards", "Hourly activity summaries will appear here."),
-    ]:
-        section = ctk.CTkFrame(app)
-        section.pack(fill="x", padx=20, pady=(12, 6))
-        ctk.CTkLabel(section, text=title, font=("", 18, "bold")).pack(anchor="w", padx=16, pady=(8, 0))
-        ctk.CTkLabel(section, text=placeholder).pack(anchor="w", padx=16, pady=(0, 10))
+    forecast = resizable_pane(page.content, 205, 150)
+    ctk.CTkLabel(forecast, text="Hourly forecast", font=("", 18, "bold")).pack(anchor="w", padx=8)
+    info = ctk.StringVar(value="Loading forecast…")
+    ctk.CTkLabel(forecast, textvariable=info).pack(anchor="w", padx=8)
+    tabs = ctk.CTkFrame(forecast, fg_color="transparent")
+    tabs.pack(fill="x", padx=6)
+    hour_area = ScrollArea(forecast, horizontal=True)
+    hour_area.pack(fill="both", expand=True)
+    hazard_pane = resizable_pane(page.content, 210, 100)
+    ctk.CTkLabel(hazard_pane, text="Hazards", font=("", 18, "bold")).pack(anchor="w", padx=8)
+    hazard_area = ScrollArea(hazard_pane, horizontal=True)
+    hazard_area.pack(fill="both", expand=True)
+    hours, hazards = hour_area.content, hazard_area.content
+
+    def scroll(event):
+        if event.num in (4, 5):
+            steps = -3 if event.num == 4 else 3
+        elif sys.platform == "win32":
+            steps = -3 if event.delta > 0 else 3
+        else:
+            steps = -event.delta
+        if not steps:
+            return
+        shift_pressed = event.state & 0x0001
+        widget = event.widget
+        while widget is not None:
+            if isinstance(widget, ScrollArea):
+                if shift_pressed and widget.horizontal:
+                    widget.canvas.xview_scroll(steps, "units")
+                    return "break"
+                if not shift_pressed:
+                    start, end = widget.canvas.yview()
+                    if (steps < 0 and start > 0) or (steps > 0 and end < 1):
+                        widget.canvas.yview_scroll(steps, "units")
+                        return "break"
+            widget = widget.master
+        if not shift_pressed:
+            page.canvas.yview_scroll(steps, "units")
+            return "break"
+
+    for sequence in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+        app.bind(sequence, scroll, add="+")
+
+    def clear(row):
+        for widget in row.winfo_children():
+            widget.destroy()
+
+    def card(row, title, lines):
+        frame = ctk.CTkFrame(row, corner_radius=12, border_width=1)
+        frame.pack(side="left", anchor="n", padx=4, pady=4)
+        ctk.CTkLabel(frame, text=title, font=("", 14, "bold")).pack(anchor="w", padx=10, pady=(4, 0))
+        ctk.CTkLabel(frame, text="\n".join(lines), justify="left").pack(anchor="w", padx=10, pady=(0, 6))
+
+    def load_forecast(lat, lon):
+        nonlocal forecast_request
+        forecast_request += 1
+        request_id = forecast_request
+        info.set("Loading Open-Meteo forecast…")
+        for row in (tabs, hours, hazards):
+            clear(row)
+
+        def fetch():
+            try:
+                response = requests.get(
+                    "https://api.open-meteo.com/v1/forecast",
+                    params={"latitude": lat, "longitude": lon,
+                            "hourly": "temperature_2m,precipitation_probability,wind_speed_10m",
+                            "timezone": "auto", "forecast_days": 7},
+                    timeout=15,
+                )
+                response.raise_for_status()
+                data = response.json()
+                hourly = data["hourly"]
+                if not hourly.get("time"):
+                    raise ValueError("Missing hourly forecast")
+            except (requests.RequestException, ValueError, KeyError) as error:
+                message = str(error)
+                app.after(0, lambda message=message: info.set(f"Could not load forecast: {message}") if request_id == forecast_request else None)
+                return
+
+            app.after(0, lambda: display(hourly, data.get("timezone", "local time")))
+
+        def display(hourly, timezone):
+            if request_id != forecast_request:
+                return
+            days = {}
+            for i, stamp in enumerate(hourly["time"]):
+                when = datetime.fromisoformat(stamp)
+                readings = days.setdefault(when.date(), [])
+                if 7 <= when.hour <= 17:
+                    readings.append((when.strftime("%I:%M %p").lstrip("0"), i))
+
+            buttons = {}
+            def show_day(day):
+                clear(hours)
+                hour_area.canvas.xview_moveto(0)
+                hour_area.canvas.yview_moveto(0)
+                for date, button in buttons.items():
+                    button.configure(fg_color="#226b83" if date == day else "gray40")
+                for time, i in days[day]:
+                    temp, rain, wind = values(i)
+                    card(hours, time, [
+                        "Temp: " + ("Unavailable" if temp is None else f"{temp:.0f} °F"),
+                        "Rain chance: " + ("Unavailable" if rain is None else f"{rain}%"),
+                        "Wind: " + ("Unavailable" if wind is None else f"{wind} mph"),
+                    ])
+
+            def values(i):
+                temp, rain, wind = (hourly[key][i] for key in (
+                    "temperature_2m", "precipitation_probability", "wind_speed_10m"))
+                return (None if temp is None else temp * 9 / 5 + 32, rain,
+                        None if wind is None else round(wind * 0.621371))
+
+            for column, (day, readings) in enumerate(days.items()):
+                label = day.strftime("%a %b %d")
+                tabs.grid_columnconfigure(column, weight=1, uniform="day")
+                button = ctk.CTkButton(tabs, text=day.strftime("%a %d"), width=1,
+                                       height=26, command=lambda d=day: show_day(d))
+                button.grid(row=0, column=column, sticky="ew", padx=2)
+                buttons[day] = button
+                lines = []
+                for time, i in readings:
+                    temp, rain, wind = values(i)
+                    issues = []
+                    if wind is not None and wind >= 40:
+                        issues.append("Crane")
+                    if rain is not None and rain > 20:
+                        issues.append("Roofing")
+                    if temp is not None and temp < 40:
+                        issues.append("Concrete")
+                    if None in (temp, rain, wind):
+                        issues.append("Incomplete data")
+                    if issues:
+                        lines.append(f"{time}   {', '.join(issues)}")
+                card(hazards, label, lines or ["No hazards identified", "during work hours"])
+            info.set(f"Open-Meteo · {lat:.4f}, {lon:.4f} · {timezone} · fetched {datetime.now():%I:%M %p}")
+            show_day(next(iter(days)))
+
+        Thread(target=fetch, daemon=True).start()
+
+    load_forecast(*PROVO)
 
     app.mainloop()
 

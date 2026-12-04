@@ -9,3 +9,8 @@
 - Requested a commit and push of the map updates. The map implementation, dependency, roadmap, and request log are included in this revision.
 - Asked: Add manual address lookup while keeping map pin selection. Changed: Added an address entry and Find address action that geocodes with OpenStreetMap Nominatim, recenters the map, and retains pin selection. Result: Implemented; network lookup not exercised.
 - Asked: Move manual address lookup into the header where the current address is shown. Changed: Replaced the header's read-only label with an editable address field and Find button; kept pin selection. Result: Implemented.
+- Asked: Connect Open-Meteo and show the same forecast as the web app, without a refresh button. Changed: Added seven-day hourly temperature, rain probability, and wind data, day selection, 7 AM–5 PM hourly rows, work-hour hazard summaries, and automatic loading on startup/address/pin selection. Result: Implemented; API/network behavior not exercised.
+- Requested the web forecast interface in the desktop app. Replaced text boxes with scrollable day tabs, hourly cards, and daily hazard cards. Visual behavior has not been checked in the desktop window.
+- Reported clipped forecast time labels and missing page scrolling, and requested resizable map, forecast, and hazard panes. Added scrollable card rows and page, plus independent drag handles for all three panes. Desktop interaction has not been checked.
+- Reported that the date tabs took too much space. Moved them into a compact row within the forecast pane. Desktop layout has not been checked.
+- Requested a commit and push of the desktop forecast and layout changes. Included the forecast, scrolling and pane resizing, and compact date tabs in this revision.

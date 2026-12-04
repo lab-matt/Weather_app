@@ -146,15 +146,22 @@ def main():
         ("Minimum concrete temperature (°F)", "40"),
     ]
     setting_inputs = []
+    hazard_checks = []
     for row, (label, default) in enumerate(setting_fields):
         value = ctk.StringVar(value=default)
         setting_inputs.append(value)
         ctk.CTkLabel(settings_panel, text=label).grid(row=row, column=0, sticky="w", padx=8)
-        ctk.CTkEntry(settings_panel, textvariable=value, width=75).grid(
-            row=row, column=1, padx=8, pady=2
-        )
+        entry = ctk.CTkEntry(settings_panel, textvariable=value, width=75)
+        entry.grid(row=row, column=1, padx=8, pady=2)
+        if row >= 2:
+            enabled = ctk.BooleanVar(value=True)
+            hazard_checks.append((enabled, entry))
+            ctk.CTkCheckBox(settings_panel, text="", variable=enabled, width=22,
+                            checkbox_width=18, checkbox_height=18).grid(
+                row=row, column=2, sticky="w", padx=(0, 8)
+            )
     ctk.CTkLabel(settings_panel, text="Matching start and end times show all hours.").grid(
-        row=len(setting_fields), column=0, columnspan=2, sticky="w", padx=8
+        row=len(setting_fields), column=0, columnspan=3, sticky="w", padx=8
     )
     settings_error = ctk.StringVar()
     error_label = ctk.CTkLabel(settings_panel, textvariable=settings_error,
@@ -189,17 +196,25 @@ def main():
                 work_error = "Work end time must be at or after the start time."
         work_hours = None if work_error else (start, end)
 
+        enabled_checks = [enabled.get() for enabled, _ in hazard_checks]
+        for enabled, (_, entry) in zip(enabled_checks, hazard_checks):
+            entry.configure(state="normal" if enabled else "disabled")
         try:
-            wind_limit, rain_limit, temp_limit = map(float, limit_texts)
-            if (not all(limit.is_integer() for limit in (wind_limit, rain_limit, temp_limit))
-                    or wind_limit < 0 or not 0 <= rain_limit <= 100):
+            limits = tuple(float(value) if enabled else None
+                           for value, enabled in zip(limit_texts, enabled_checks))
+            wind_limit, rain_limit, _ = limits
+            if (any(limit is not None and not limit.is_integer() for limit in limits)
+                    or (wind_limit is not None and wind_limit < 0)
+                    or (rain_limit is not None and not 0 <= rain_limit <= 100)):
                 raise ValueError
         except ValueError:
             limit_error = "Enter whole numbers. Use wind ≥ 0 and rain from 0 to 100."
-        hazard_limits = None if limit_error else (wind_limit, rain_limit, temp_limit)
+            hazard_limits = None
+        else:
+            hazard_limits = limits
         settings_error.set("\n".join(filter(None, (work_error, limit_error))))
         if settings_error.get():
-            error_label.grid(row=len(setting_fields) + 1, column=0, columnspan=2, sticky="w", padx=8)
+            error_label.grid(row=len(setting_fields) + 1, column=0, columnspan=3, sticky="w", padx=8)
         else:
             error_label.grid_remove()
         if redraw is not None:
@@ -207,6 +222,8 @@ def main():
 
     for value in setting_inputs:
         value.trace_add("write", update_settings)
+    for enabled, _ in hazard_checks:
+        enabled.trace_add("write", update_settings)
     update_settings()
 
     page = ScrollArea(app)
@@ -434,6 +451,9 @@ def main():
 
             def render_hazards():
                 clear(hazards)
+                if hazard_limits == (None, None, None):
+                    ctk.CTkLabel(hazards, text="All hazard checks are off.").pack(padx=8)
+                    return
                 if work_hours is None or hazard_limits is None:
                     message = ("Set valid work hours in Settings." if work_hours is None
                                else "Set valid hazard thresholds in Settings.")
@@ -446,13 +466,14 @@ def main():
                     for time, i in readings:
                         temp, rain, wind = values(i)
                         issues = []
-                        if wind is not None and wind >= wind_limit:
+                        if wind_limit is not None and wind is not None and wind >= wind_limit:
                             issues.append("Crane")
-                        if rain is not None and rain > rain_limit:
+                        if rain_limit is not None and rain is not None and rain > rain_limit:
                             issues.append("Roofing")
-                        if temp is not None and temp < temp_limit:
+                        if temp_limit is not None and temp is not None and temp < temp_limit:
                             issues.append("Concrete")
-                        if None in (temp, rain, wind):
+                        if any(limit is not None and reading is None for limit, reading
+                               in zip(hazard_limits, (wind, rain, temp))):
                             issues.append("Incomplete data")
                         if issues:
                             lines.append(f"{time}   {', '.join(issues)}")

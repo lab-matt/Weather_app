@@ -15,3 +15,5 @@
 - Reported that the date tabs took too much space. Moved them into a compact row within the forecast pane. Desktop layout has not been checked.
 - Requested a commit and push of the desktop forecast and layout changes. Included the forecast, scrolling and pane resizing, and compact date tabs in this revision.
 - Asked to add desktop Settings using the web app as an example. Enabled editable work hours and hazard thresholds with the web form defaults, validation, and live updates using the current forecast. Reviewed the source and diff. Desktop interactions have not been checked.
+- Requested a Settings checkbox next to each hazard limit. Added three checked controls that independently disable the associated limit field and hazard check. Syntax and diff checked. Desktop controls have not been tested interactively.
+- Requested separate commits and pushes for desktop Settings and the hazard checkboxes. Prepared the Settings change first and the checkbox change second.

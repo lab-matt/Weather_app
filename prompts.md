@@ -14,3 +14,4 @@
 - Reported clipped forecast time labels and missing page scrolling, and requested resizable map, forecast, and hazard panes. Added scrollable card rows and page, plus independent drag handles for all three panes. Desktop interaction has not been checked.
 - Reported that the date tabs took too much space. Moved them into a compact row within the forecast pane. Desktop layout has not been checked.
 - Requested a commit and push of the desktop forecast and layout changes. Included the forecast, scrolling and pane resizing, and compact date tabs in this revision.
+- Asked to add desktop Settings using the web app as an example. Enabled editable work hours and hazard thresholds with the web form defaults, validation, and live updates using the current forecast. Reviewed the source and diff. Desktop interactions have not been checked.

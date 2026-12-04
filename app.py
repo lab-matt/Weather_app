@@ -1,5 +1,6 @@
 from datetime import datetime
 from io import BytesIO
+from math import floor
 import sys
 from threading import Thread, local
 from time import monotonic
@@ -134,7 +135,79 @@ def main():
     header.columnconfigure(1, weight=1)
     ctk.CTkLabel(header, text="Safeweather", font=("", 24, "bold")).grid(row=0, column=0, padx=14, pady=10)
     location = ctk.StringVar(value="Provo, UT 84606")
-    ctk.CTkButton(header, text="Settings", width=85, state="disabled").grid(row=0, column=3, padx=14)
+
+    settings_panel = ctk.CTkFrame(header)
+    settings_panel.columnconfigure(0, weight=1)
+    setting_fields = [
+        ("Work starts (24-hour HH:MM)", "07:00"),
+        ("Work ends (24-hour HH:MM)", "17:00"),
+        ("Crane wind speed (mph)", "40"),
+        ("Roofing rain chance (%)", "20"),
+        ("Minimum concrete temperature (°F)", "40"),
+    ]
+    setting_inputs = []
+    for row, (label, default) in enumerate(setting_fields):
+        value = ctk.StringVar(value=default)
+        setting_inputs.append(value)
+        ctk.CTkLabel(settings_panel, text=label).grid(row=row, column=0, sticky="w", padx=8)
+        ctk.CTkEntry(settings_panel, textvariable=value, width=75).grid(
+            row=row, column=1, padx=8, pady=2
+        )
+    ctk.CTkLabel(settings_panel, text="Matching start and end times show all hours.").grid(
+        row=len(setting_fields), column=0, columnspan=2, sticky="w", padx=8
+    )
+    settings_error = ctk.StringVar()
+    error_label = ctk.CTkLabel(settings_panel, textvariable=settings_error,
+                               justify="left", wraplength=315,
+                               text_color=("#9c2828", "#ffadad"))
+
+    def toggle_settings():
+        if settings_panel.winfo_manager():
+            settings_panel.grid_remove()
+        else:
+            settings_panel.grid(row=2, column=0, columnspan=4, sticky="e", padx=12, pady=(0, 8))
+
+    ctk.CTkButton(header, text="Settings", width=85, command=toggle_settings).grid(
+        row=0, column=3, padx=14
+    )
+
+    work_hours = None
+    hazard_limits = None
+    redraw = None
+
+    def update_settings(*_):
+        nonlocal work_hours, hazard_limits
+        start_text, end_text, *limit_texts = [value.get().strip() for value in setting_inputs]
+        work_error = limit_error = ""
+        try:
+            start, end = (datetime.strptime(value, "%H:%M").time()
+                          for value in (start_text, end_text))
+        except ValueError:
+            work_error = "Enter start and end times in 24-hour HH:MM format."
+        else:
+            if end < start:
+                work_error = "Work end time must be at or after the start time."
+        work_hours = None if work_error else (start, end)
+
+        try:
+            wind_limit, rain_limit, temp_limit = map(float, limit_texts)
+            if (not all(limit.is_integer() for limit in (wind_limit, rain_limit, temp_limit))
+                    or wind_limit < 0 or not 0 <= rain_limit <= 100):
+                raise ValueError
+        except ValueError:
+            limit_error = "Enter whole numbers. Use wind ≥ 0 and rain from 0 to 100."
+        hazard_limits = None if limit_error else (wind_limit, rain_limit, temp_limit)
+        settings_error.set("\n".join(filter(None, (work_error, limit_error))))
+        if settings_error.get():
+            error_label.grid(row=len(setting_fields) + 1, column=0, columnspan=2, sticky="w", padx=8)
+        else:
+            error_label.grid_remove()
+        if redraw is not None:
+            redraw()
+
+    for value in setting_inputs:
+        value.trace_add("write", update_settings)
+    update_settings()
 
     page = ScrollArea(app)
     page.pack(fill="both", expand=True, padx=20, pady=(0, 8))
@@ -282,7 +355,8 @@ def main():
         ctk.CTkLabel(frame, text="\n".join(lines), justify="left").pack(anchor="w", padx=10, pady=(0, 6))
 
     def load_forecast(lat, lon):
-        nonlocal forecast_request
+        nonlocal forecast_request, redraw
+        redraw = None
         forecast_request += 1
         request_id = forecast_request
         info.set("Loading Open-Meteo forecast…")
@@ -311,23 +385,40 @@ def main():
             app.after(0, lambda: display(hourly, data.get("timezone", "local time")))
 
         def display(hourly, timezone):
+            nonlocal redraw
             if request_id != forecast_request:
                 return
             days = {}
             for i, stamp in enumerate(hourly["time"]):
                 when = datetime.fromisoformat(stamp)
-                readings = days.setdefault(when.date(), [])
-                if 7 <= when.hour <= 17:
-                    readings.append((when.strftime("%I:%M %p").lstrip("0"), i))
+                days.setdefault(when.date(), []).append((when, i))
+
+            selected_day = next(iter(days))
+
+            def work_readings(day):
+                if work_hours is None:
+                    return
+                start, end = work_hours
+                for when, i in days[day]:
+                    if start == end or start <= when.time() <= end:
+                        yield when.strftime("%I:%M %p").lstrip("0"), i
 
             buttons = {}
             def show_day(day):
+                nonlocal selected_day
+                selected_day = day
                 clear(hours)
                 hour_area.canvas.xview_moveto(0)
                 hour_area.canvas.yview_moveto(0)
                 for date, button in buttons.items():
                     button.configure(fg_color="#226b83" if date == day else "gray40")
-                for time, i in days[day]:
+                if work_hours is None:
+                    ctk.CTkLabel(hours, text="Set valid work hours in Settings.").pack(padx=8)
+                    return
+                readings = list(work_readings(day))
+                if not readings:
+                    ctk.CTkLabel(hours, text="No readings match the work hours.").pack(padx=8)
+                for time, i in readings:
                     temp, rain, wind = values(i)
                     card(hours, time, [
                         "Temp: " + ("Unavailable" if temp is None else f"{temp:.0f} °F"),
@@ -339,32 +430,52 @@ def main():
                 temp, rain, wind = (hourly[key][i] for key in (
                     "temperature_2m", "precipitation_probability", "wind_speed_10m"))
                 return (None if temp is None else temp * 9 / 5 + 32, rain,
-                        None if wind is None else round(wind * 0.621371))
+                        None if wind is None else floor(wind * 0.621371 + 0.5))
 
-            for column, (day, readings) in enumerate(days.items()):
-                label = day.strftime("%a %b %d")
+            def render_hazards():
+                clear(hazards)
+                if work_hours is None or hazard_limits is None:
+                    message = ("Set valid work hours in Settings." if work_hours is None
+                               else "Set valid hazard thresholds in Settings.")
+                    ctk.CTkLabel(hazards, text=message).pack(padx=8)
+                    return
+                wind_limit, rain_limit, temp_limit = hazard_limits
+                for day in days:
+                    lines = []
+                    readings = list(work_readings(day))
+                    for time, i in readings:
+                        temp, rain, wind = values(i)
+                        issues = []
+                        if wind is not None and wind >= wind_limit:
+                            issues.append("Crane")
+                        if rain is not None and rain > rain_limit:
+                            issues.append("Roofing")
+                        if temp is not None and temp < temp_limit:
+                            issues.append("Concrete")
+                        if None in (temp, rain, wind):
+                            issues.append("Incomplete data")
+                        if issues:
+                            lines.append(f"{time}   {', '.join(issues)}")
+                    if not readings:
+                        lines = ["No readings match", "the work hours"]
+                    elif not lines:
+                        lines = ["No hazards identified", "during work hours"]
+                    card(hazards, day.strftime("%a %b %d"), lines)
+
+            for column, day in enumerate(days):
                 tabs.grid_columnconfigure(column, weight=1, uniform="day")
                 button = ctk.CTkButton(tabs, text=day.strftime("%a %d"), width=1,
                                        height=26, command=lambda d=day: show_day(d))
                 button.grid(row=0, column=column, sticky="ew", padx=2)
                 buttons[day] = button
-                lines = []
-                for time, i in readings:
-                    temp, rain, wind = values(i)
-                    issues = []
-                    if wind is not None and wind >= 40:
-                        issues.append("Crane")
-                    if rain is not None and rain > 20:
-                        issues.append("Roofing")
-                    if temp is not None and temp < 40:
-                        issues.append("Concrete")
-                    if None in (temp, rain, wind):
-                        issues.append("Incomplete data")
-                    if issues:
-                        lines.append(f"{time}   {', '.join(issues)}")
-                card(hazards, label, lines or ["No hazards identified", "during work hours"])
+
+            def render():
+                show_day(selected_day)
+                render_hazards()
+
             info.set(f"Open-Meteo · {lat:.4f}, {lon:.4f} · {timezone} · fetched {datetime.now():%I:%M %p}")
-            show_day(next(iter(days)))
+            redraw = render
+            redraw()
 
         Thread(target=fetch, daemon=True).start()
 
